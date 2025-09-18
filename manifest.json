@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "挖掘小助手",
+  "version": "1.0.0",
+  "description": "抖音视频批量下载工具",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "downloads",
+    "scripting",
+    "webRequest"
+  ],
+  "host_permissions": [
+    "https://www.douyin.com/*",
+    "https://*.amemv.com/*",
+    "https://*.snssdk.com/*",
+    "https://*.douyinvod.com/*",
+    "https://*.douyinpic.com/*",
+    "https://*.bytedance.com/*",
+    "https://*.byteimg.com/*",
+    "https://*.pstatp.com/*",
+    "https://*.toutiao.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.douyin.com/*", "https://douyin.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "挖掘小助手"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
