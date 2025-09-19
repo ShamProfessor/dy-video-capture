@@ -11,6 +11,13 @@ chrome.runtime.onMessage.addListener(
         // 记录当前标签页ID
         if (sender.tab?.id) {
           activeTabId = sender.tab.id;
+
+          // 重置全局状态
+          seenVideoIds.clear();
+          processQueue = [];
+          isProcessing = false;
+          pageDownloadIds.clear();
+
           // 在页面上下文执行Hook
           injectXhrHook(sender.tab.id);
         }
@@ -44,35 +51,44 @@ chrome.runtime.onMessage.addListener(
 );
 
 // 停止捕获
+// 修改 stopCapture 函数
 function stopCapture() {
-  // 更新状态
   chrome.storage.local.get("appState").then((result) => {
     const state: AppState = result.appState || {};
     state.running = false;
 
     chrome.storage.local.set({ appState: state });
 
+    // 清理处理状态
+    isProcessing = false;
+    processQueue = [];
+    seenVideoIds.clear();
+
     // 通知popup更新状态
-    chrome.runtime.sendMessage({
-      type: "UPDATE_STATE",
-      data: state,
+    chrome.runtime
+      .sendMessage({
+        type: "UPDATE_STATE",
+        data: state,
+      })
+      .catch(() => {});
+
+    // 通知所有抖音标签页的content script停止
+    chrome.tabs.query({}).then((tabs) => {
+      tabs.forEach((tab) => {
+        if (tab.id && tab.url?.includes("douyin.com")) {
+          chrome.tabs
+            .sendMessage(tab.id, {
+              type: "STOP_CAPTURE",
+            })
+            .catch(() => {});
+        }
+      });
     });
 
-    // 通知content script停止滚动并移除XHR hook
-    chrome.tabs.query({ active: true, currentWindow: true }).then((tabs) => {
-      if (tabs[0]?.id) {
-        chrome.tabs
-          .sendMessage(tabs[0].id, {
-            type: "STOP_CAPTURE",
-          })
-          .catch((error) => {
-            console.log("[Background] 通知content script失败:", error);
-          });
-
-        // 移除XHR hook
-        removeXhrHook(tabs[0].id);
-      }
-    });
+    // 移除XHR hook
+    if (activeTabId) {
+      removeXhrHook(activeTabId);
+    }
   });
 }
 
@@ -232,6 +248,14 @@ async function removeXhrHook(tabId: number) {
 }
 
 // 处理响应数据
+// 添加全局变量来控制处理频率
+let isProcessing = false;
+let processQueue: any[] = [];
+let lastProcessTime = 0;
+const PROCESS_INTERVAL = 100; // 2秒间隔
+let seenVideoIds = new Set<string>();
+
+// 修改消息监听器
 chrome.runtime.onMessage.addListener(
   (message: Message, sender, sendResponse) => {
     if (message.type === "PROCESS_RESPONSE") {
@@ -241,7 +265,7 @@ chrome.runtime.onMessage.addListener(
         // 获取当前的筛选条件
         chrome.storage.local
           .get("appState")
-          .then((result) => {
+          .then(async (result) => {
             const state: AppState = result.appState || {};
 
             // 检查请求参数是否符合用户设置的筛选条件
@@ -250,16 +274,17 @@ chrome.runtime.onMessage.addListener(
               const responseText = data.responseText;
               if (typeof responseText === "string" && responseText[0] === "{") {
                 const jsonData = JSON.parse(responseText);
-                processAwemeData(jsonData);
+                // 使用队列处理而不是直接处理
+                queueAwemeData(jsonData);
               }
             }
           })
-          .catch((error) => {
+          .catch(async (error) => {
             // 如果获取筛选条件失败，默认处理响应数据
             const responseText = data.responseText;
             if (typeof responseText === "string" && responseText[0] === "{") {
               const jsonData = JSON.parse(responseText);
-              processAwemeData(jsonData);
+              queueAwemeData(jsonData);
             }
           });
       } catch (error) {
@@ -269,7 +294,51 @@ chrome.runtime.onMessage.addListener(
   }
 );
 
-// 处理aweme数据
+// 队列处理函数
+function queueAwemeData(data: any) {
+  processQueue.push(data);
+
+  // 如果当前没有在处理，启动处理
+  if (!isProcessing) {
+    processQueueWithThrottle();
+  }
+}
+
+// 带节流的队列处理
+async function processQueueWithThrottle() {
+  if (isProcessing) return;
+
+  isProcessing = true;
+
+  while (processQueue.length > 0) {
+    // 检查时间间隔
+    const now = Date.now();
+    if (now - lastProcessTime < PROCESS_INTERVAL) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, PROCESS_INTERVAL - (now - lastProcessTime))
+      );
+    }
+
+    // 检查是否还在运行
+    const result = await chrome.storage.local.get("appState");
+    const state: AppState = result.appState || {};
+    if (!state.running) {
+      processQueue = []; // 清空队列
+      break;
+    }
+
+    // 处理一个数据
+    const data = processQueue.shift();
+    if (data) {
+      await processAwemeData(data);
+      lastProcessTime = Date.now();
+    }
+  }
+
+  isProcessing = false;
+}
+
+// 修改 processAwemeData 函数，添加去重逻辑
 async function processAwemeData(data: any) {
   console.log("[Background] 处理aweme数据:", data);
   try {
@@ -288,7 +357,6 @@ async function processAwemeData(data: any) {
         if (item?.aweme_info) {
           videos.push(item.aweme_info);
         } else if (item && typeof item === "object") {
-          // 如果item本身就是一个aweme对象
           videos.push(item);
         }
       });
@@ -311,8 +379,15 @@ async function processAwemeData(data: any) {
       videos.push(data);
     }
 
-    // 处理每个视频
+    // 处理每个视频（添加去重）
     for (const aweme of videos) {
+      const videoId = String(aweme.aweme_id || aweme.id || "");
+
+      // 去重检查
+      if (!videoId || seenVideoIds.has(videoId)) {
+        continue;
+      }
+
       // 再次检查状态和限制
       const result = await chrome.storage.local.get("appState");
       const state: AppState = result.appState || {};
@@ -322,11 +397,20 @@ async function processAwemeData(data: any) {
 
       // 检查是否达到下载上限
       if (state.captured >= state.maxDownloads) {
+        console.log(
+          `[Background] 已达到采集上限 ${state.maxDownloads}，停止处理`
+        );
         stopCapture();
         return;
       }
 
+      // 标记为已处理
+      seenVideoIds.add(videoId);
+
       await handleAweme(aweme);
+
+      // 处理完一个视频后稍作延迟
+      await new Promise((resolve) => setTimeout(resolve, 500));
     }
   } catch (error) {
     console.error("[Background] 处理aweme数据失败:", error);
@@ -431,14 +515,21 @@ function sanitizeFilename(filename: string): string {
 }
 
 // 处理视频下载
+// 添加全局变量跟踪下载方式
+let pageDownloadIds = new Set<string>();
+
 async function handleDownload(task: DownloadTask) {
   try {
     // 首先尝试在页面上下文中直接下载
     if (activeTabId) {
       try {
+        // 标记为页面下载
+        pageDownloadIds.add(task.id);
         await downloadInPageContext(activeTabId, task);
         return;
       } catch (pageError) {
+        // 移除页面下载标记
+        pageDownloadIds.delete(task.id);
         console.log(
           "[Background] 页面上下文下载失败，回退到background下载:",
           pageError
@@ -508,7 +599,12 @@ async function downloadInPageContext(tabId: number, task: DownloadTask) {
   state.downloaded = (state.downloaded || 0) + 1;
 
   await chrome.storage.local.set({ appState: state });
-
+  // 检查是否达到上限
+  if (state.downloaded >= state.maxDownloads) {
+    console.log(`[Background] 已达到下载上限 ${state.maxDownloads}，停止采集`);
+    stopCapture();
+    return;
+  }
   // 通知popup更新状态
   chrome.runtime.sendMessage({
     type: "UPDATE_STATE",
@@ -535,18 +631,45 @@ async function downloadInBackground(task: DownloadTask) {
 // 监听下载完成事件
 chrome.downloads.onChanged.addListener((downloadDelta) => {
   if (downloadDelta.state && downloadDelta.state.current === "complete") {
-    // 更新下载计数
-    chrome.storage.local.get("appState").then((result) => {
-      const state: AppState = result.appState || {};
-      state.downloaded = (state.downloaded || 0) + 1;
+    chrome.downloads.search({ id: downloadDelta.id }).then((downloads) => {
+      if (downloads[0] && downloads[0].filename.includes("douyin_videos/")) {
+        // 检查是否是页面下载（页面下载已经计数了）
+        const isPageDownload = Array.from(pageDownloadIds).some((id) =>
+          downloads[0].filename.includes(id)
+        );
 
-      chrome.storage.local.set({ appState: state });
+        if (!isPageDownload) {
+          // 只有background下载才在这里计数
+          chrome.storage.local.get("appState").then((result) => {
+            const state: AppState = result.appState || {};
+            state.downloaded = (state.downloaded || 0) + 1;
 
-      // 通知popup更新状态
-      chrome.runtime.sendMessage({
-        type: "UPDATE_STATE",
-        data: state,
-      });
+            chrome.storage.local.set({ appState: state });
+
+            // 检查是否达到下载上限
+            if (state.downloaded >= state.maxDownloads) {
+              console.log(
+                `[Background] 已达到下载上限 ${state.maxDownloads}，停止采集`
+              );
+              stopCapture();
+              return;
+            }
+
+            // 通知popup更新状态
+            chrome.runtime.sendMessage({
+              type: "UPDATE_STATE",
+              data: state,
+            });
+          });
+        }
+
+        // 清理页面下载标记
+        pageDownloadIds.forEach((id) => {
+          if (downloads[0].filename.includes(id)) {
+            pageDownloadIds.delete(id);
+          }
+        });
+      }
     });
   }
 });

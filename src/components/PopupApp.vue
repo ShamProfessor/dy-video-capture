@@ -266,6 +266,15 @@ const formValidate = () => {
 // 开始/停止抓取
 const toggleCapture = async () => {
   state.running = !state.running;
+  
+  // 如果是开始采集，重置计数
+  if (state.running) {
+    state.captured = 0;
+    state.downloaded = 0;
+    state.queue = [];
+    state.seenIds = {};
+  }
+  
   await saveState();
 
   if (!isChromeExtension()) {
