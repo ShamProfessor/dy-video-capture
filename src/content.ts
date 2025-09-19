@@ -24,6 +24,10 @@ class DouyinVideoCapture {
             this.stopCapture();
             sendResponse({ success: true });
             break;
+          case "TRIGGER_SCROLL":
+            // 收到滚动触发信号
+            this.performSingleScroll();
+            break;
         }
         return true; // 保持消息通道开放
       }
@@ -163,34 +167,32 @@ class DouyinVideoCapture {
     window.location.href = searchUrl;
   }
 
+  // 移除原来的定时滚动，改为单次滚动
+  private performSingleScroll() {
+    // 检查状态是否还在运行
+    if (!this.state?.running) {
+      return;
+    }
+
+    try {
+      const scrollAmount = Math.max(400, Math.round(window.innerHeight * 0.8));
+      window.scrollBy(0, scrollAmount);
+      console.log("[Content] 执行单次滚动");
+    } catch (error) {
+      console.error("[Content] 滚动错误:", error);
+    }
+  }
+
+  // 修改startAutoScroll，不再使用定时器
   private startAutoScroll() {
-    // 清除已存在的滚动定时器
+    // 清除已存在的滚动定时器（如果有）
     if (this.scrollTimer) {
       clearInterval(this.scrollTimer);
       this.scrollTimer = null;
     }
 
-    this.scrollTimer = window.setInterval(() => {
-      // 检查状态是否还在运行
-      if (!this.state?.running) {
-        // 清除定时器
-        if (this.scrollTimer) {
-          clearInterval(this.scrollTimer);
-          this.scrollTimer = null;
-        }
-        return;
-      }
-
-      try {
-        const scrollAmount = Math.max(
-          400,
-          Math.round(window.innerHeight * 0.8)
-        );
-        window.scrollBy(0, scrollAmount);
-      } catch (error) {
-        console.error("[Content] 滚动错误:", error);
-      }
-    }, 3000); // 3秒间隔滚动
+    console.log("[Content] 滚动模式已切换为事件驱动");
+    // 不再设置定时器，等待background的TRIGGER_SCROLL消息
   }
 }
 

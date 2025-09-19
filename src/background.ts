@@ -336,6 +336,29 @@ async function processQueueWithThrottle() {
   }
 
   isProcessing = false;
+  
+  // 队列处理完成后，检查是否需要继续滚动
+  await checkAndTriggerScroll();
+}
+
+// 新增：检查并触发滚动的函数
+async function checkAndTriggerScroll() {
+  try {
+    const result = await chrome.storage.local.get("appState");
+    const state: AppState = result.appState || {};
+    
+    // 检查条件：还在运行 && 队列已空 && 未达到采集上限
+    if (state.running && processQueue.length === 0 && !isProcessing && state.captured < state.maxDownloads) {
+      // 通知content script可以滚动了
+      if (activeTabId) {
+        chrome.tabs.sendMessage(activeTabId, {
+          type: "TRIGGER_SCROLL"
+        }).catch(() => {});
+      }
+    }
+  } catch (error) {
+    console.error("[Background] 检查滚动条件失败:", error);
+  }
 }
 
 // 修改 processAwemeData 函数，添加去重逻辑
