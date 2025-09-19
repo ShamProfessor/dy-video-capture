@@ -58,7 +58,11 @@
           class="form-select"
           placeholder="请选择"
         >
-          <option v-for="item in sort_type" :key="item.value">
+          <option
+            v-for="item in sort_type"
+            :key="item.value"
+            :value="item.value"
+          >
             {{ item.title }}
           </option>
         </select>
@@ -71,7 +75,11 @@
           class="form-select"
           placeholder="请选择"
         >
-          <option v-for="item in publish_time" :key="item.value">
+          <option
+            v-for="item in publish_time"
+            :key="item.value"
+            :value="item.value"
+          >
             {{ item.title }}
           </option>
         </select>
@@ -84,7 +92,11 @@
           class="form-select"
           placeholder="请选择"
         >
-          <option v-for="item in filter_duration" :key="item.value">
+          <option
+            v-for="item in filter_duration"
+            :key="item.value"
+            :value="item.value"
+          >
             {{ item.title }}
           </option>
         </select>
@@ -182,8 +194,111 @@
 <script setup lang="ts">
 import { reactive, onMounted } from "vue";
 import type { AppState, Message } from "../types";
+// import { sort_type, filter_duration, publish_time } from "../types";
 import "../utils/chrome-mock";
 
+const sort_type = [
+  {
+    title: "综合排序",
+    value: "0",
+    log_value: "top_all",
+  },
+  {
+    title: "最新发布",
+    value: "2",
+    log_value: "top_time",
+  },
+  {
+    title: "最多点赞",
+    value: "1",
+    log_value: "top_likes",
+  },
+];
+
+const search_range = [
+  {
+    title: "不限",
+    value: "0",
+    log_value: "time_all",
+  },
+  {
+    title: "关注的人",
+    value: "3",
+  },
+  {
+    title: "最近看过",
+    value: "1",
+  },
+  {
+    title: "还未看过",
+    value: "2",
+  },
+];
+
+const publish_time = [
+  {
+    title: "不限",
+    value: "0",
+    log_value: "time_all",
+  },
+  {
+    title: "一天内",
+    value: "1",
+    log_value: "within_day",
+  },
+  {
+    title: "一周内",
+    value: "7",
+    log_value: "within_week",
+  },
+  {
+    title: "半年内",
+    value: "180",
+    log_value: "within_half_year",
+  },
+];
+
+const filter_duration = [
+  {
+    title: "不限",
+    value: "",
+    log_value: "不限",
+  },
+  {
+    title: "1分钟以下",
+    value: "0-1",
+    log_value: "1分钟以下",
+  },
+  {
+    title: "1-5分钟",
+    value: "1-5",
+    log_value: "1-5分钟",
+  },
+  {
+    title: "5分钟以上",
+    value: "5-10000",
+    log_value: "5分钟以上",
+  },
+];
+
+const MEDIA_TYPE = [
+  {
+    title: "不限",
+    value: "0",
+    log_value: "type_all",
+  },
+  {
+    title: "视频",
+    value: "1",
+    log_value: "video",
+  },
+  {
+    title: "图文",
+    value: "2",
+    show_dot: 1964793600,
+    log_value: "picture",
+  },
+];
 const state = reactive<AppState>({
   running: false,
   keyword: "",

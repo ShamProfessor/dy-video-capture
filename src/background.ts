@@ -126,6 +126,54 @@ async function injectXhrHook(tabId: number) {
           const url = args[1];
           (this as any).__url =
             typeof url === "string" ? url : url ? url.toString() : "";
+          if (url.includes("aweme/v1/web/search/item")) {
+            try {
+              const urlObj = new URL(url);
+
+              // 从window对象获取用户设置的筛选条件
+              chrome.storage.local.get("appState").then((result) => {
+                const userSettings = result.appState;
+
+                if (userSettings) {
+                  // 修改或添加筛选参数
+                  if (userSettings.sort_type) {
+                    urlObj.searchParams.set(
+                      "sort_type",
+                      userSettings.sort_type
+                    );
+                  }
+
+                  if (userSettings.filter_duration) {
+                    urlObj.searchParams.set(
+                      "filter_duration",
+                      userSettings.filter_duration
+                    );
+                  }
+
+                  if (userSettings.publish_time) {
+                    urlObj.searchParams.set(
+                      "publish_time",
+                      userSettings.publish_time
+                    );
+                  }
+
+                  if (userSettings.search_range) {
+                    urlObj.searchParams.set(
+                      "search_range",
+                      userSettings.search_range
+                    );
+                  }
+
+                  // 更新URL
+                  args[1] = urlObj.toString();
+                  console.log("[页面Hook] 已修改搜索参数:", urlObj.toString());
+                }
+              });
+            } catch (e) {
+              console.error("[页面Hook] 修改URL参数失败:", e);
+            }
+          }
+          (this as any).__url = args[1];
           return originalOpen.apply(this, args);
         };
 
