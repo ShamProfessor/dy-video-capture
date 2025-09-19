@@ -63,6 +63,10 @@ function stopCapture() {
     isProcessing = false;
     processQueue = [];
     seenVideoIds.clear();
+    pageDownloadIds.clear();
+
+    // 重置activeTabId
+    activeTabId = null;
 
     // 通知popup更新状态
     chrome.runtime
@@ -89,6 +93,8 @@ function stopCapture() {
     if (activeTabId) {
       removeXhrHook(activeTabId);
     }
+
+    console.log("[Background] 采集已完全停止，所有状态已重置");
   });
 }
 
@@ -141,7 +147,10 @@ async function injectXhrHook(tabId: number) {
               const url = xhr.__url || "";
 
               // 只对特定的aweme搜索接口进行处理
-              if (url.includes("aweme/v1/web/search/item")) {
+              if (
+                url.includes("aweme/v1/web/search/item") ||
+                url.includes("/aweme/v1/web/aweme/post")
+              ) {
                 // 获取响应类型
                 const contentType =
                   (xhr.getResponseHeader &&
@@ -336,7 +345,7 @@ async function processQueueWithThrottle() {
   }
 
   isProcessing = false;
-  
+
   // 队列处理完成后，检查是否需要继续滚动
   await checkAndTriggerScroll();
 }
@@ -346,14 +355,21 @@ async function checkAndTriggerScroll() {
   try {
     const result = await chrome.storage.local.get("appState");
     const state: AppState = result.appState || {};
-    
+
     // 检查条件：还在运行 && 队列已空 && 未达到采集上限
-    if (state.running && processQueue.length === 0 && !isProcessing && state.captured < state.maxDownloads) {
+    if (
+      state.running &&
+      processQueue.length === 0 &&
+      !isProcessing &&
+      state.captured < state.maxDownloads
+    ) {
       // 通知content script可以滚动了
       if (activeTabId) {
-        chrome.tabs.sendMessage(activeTabId, {
-          type: "TRIGGER_SCROLL"
-        }).catch(() => {});
+        chrome.tabs
+          .sendMessage(activeTabId, {
+            type: "TRIGGER_SCROLL",
+          })
+          .catch(() => {});
       }
     }
   } catch (error) {

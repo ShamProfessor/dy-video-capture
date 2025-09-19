@@ -101,25 +101,45 @@ class DouyinVideoCapture {
       type: "START_CAPTURE",
       data: appState,
     });
-
-    // 如果不在搜索页面，跳转到搜索页面
-    if (appState.keyword && !this.isOnSearchPage(appState.keyword)) {
-      this.navigateToSearch(appState.keyword);
-      return;
-    }
-
-    // 如果在搜索页面，根据是否有筛选条件来决定是否应用筛选条件
-    if (appState.keyword && this.isOnSearchPage(appState.keyword)) {
-      // 检查用户是否选择了任何可选参数
-      if (this.hasFilterOptions(appState)) {
-        await new Promise((resolve) => setTimeout(resolve, 5000));
-        await setDYFilterCondition(appState);
-        // 等待筛选条件应用后稍作延迟
-      } else {
+    if (appState.searchType === "search") {
+      // 如果不在搜索页面，跳转到搜索页面
+      if (appState.keyword && !this.isOnSearchPage(appState.keyword)) {
+        this.navigateToSearch(appState.keyword);
+        return;
       }
 
-      // 开始自动滚动
-      this.startAutoScroll();
+      // 如果在搜索页面，根据是否有筛选条件来决定是否应用筛选条件
+      if (appState.keyword && this.isOnSearchPage(appState.keyword)) {
+        // 检查用户是否选择了任何可选参数
+        if (this.hasFilterOptions(appState)) {
+          await new Promise((resolve) => setTimeout(resolve, 5000));
+          await setDYFilterCondition(appState);
+          // 等待筛选条件应用后稍作延迟
+        } else {
+        }
+
+        // 开始自动滚动
+        this.startAutoScroll();
+      }
+    }
+    if (appState.searchType === "profile") {
+      // 如果不在博主主页，跳转到博主主页
+      if (appState.profileUrl && !this.isOnProfilePage(appState.profileUrl)) {
+        this.navigateToProfile(appState.profileUrl);
+        return;
+      }
+      if (appState.keyword && this.isOnProfilePage(appState.keyword)) {
+        // 检查用户是否选择了任何可选参数
+        if (this.hasFilterOptions(appState)) {
+          await new Promise((resolve) => setTimeout(resolve, 5000));
+          await setDYFilterCondition(appState);
+          // 等待筛选条件应用后稍作延迟
+        } else {
+        }
+
+        // 开始自动滚动
+        this.startAutoScroll();
+      }
     }
   }
 
@@ -159,7 +179,12 @@ class DouyinVideoCapture {
         : true)
     );
   }
-
+  private isOnProfilePage(profileUrl: string): boolean {
+    return location.href === profileUrl;
+  }
+  private navigateToProfile(profileUrl: string) {
+    window.location.href = profileUrl;
+  }
   private navigateToSearch(keyword: string) {
     const searchUrl = `https://www.douyin.com/search/${encodeURIComponent(
       keyword

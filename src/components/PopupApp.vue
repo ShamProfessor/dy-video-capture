@@ -37,7 +37,7 @@
     </div>
 
     <!-- 搜索关键词 -->
-    <div class="form-group">
+    <div class="form-group" v-if="state.searchType === 'search'">
       <label class="form-label"
         >搜索页关键词 <span class="required">*</span></label
       >
@@ -156,7 +156,10 @@
       <button
         class="btn btn-primary"
         @click="toggleCapture"
-        :disabled="!state.keyword"
+        :disabled="
+          (!state.keyword && state.searchType === 'search') ||
+          (!state.profileUrl && state.searchType === 'profile')
+        "
       >
         {{ state.running ? "停止" : "确定" }}
       </button>
@@ -250,13 +253,14 @@ const formValidate = () => {
     alert("请输入关键词");
     return false;
   }
-  if (!state.maxDownloads && state.searchType === "search") {
-    alert("请输入每日挖掘上限");
-    return false;
-  }
 
   if (!state.profileUrl && state.searchType === "profile") {
     alert("请输入博主主页链接");
+    return false;
+  }
+
+  if (!state.maxDownloads && state.searchType === "search") {
+    alert("请输入每日挖掘上限");
     return false;
   }
 
@@ -265,8 +269,9 @@ const formValidate = () => {
 
 // 开始/停止抓取
 const toggleCapture = async () => {
+  const wasRunning = state.running;
   state.running = !state.running;
-  
+
   // 如果是开始采集，重置计数
   if (state.running) {
     state.captured = 0;
@@ -274,7 +279,7 @@ const toggleCapture = async () => {
     state.queue = [];
     state.seenIds = {};
   }
-  
+
   await saveState();
 
   if (!isChromeExtension()) {
@@ -282,7 +287,23 @@ const toggleCapture = async () => {
     return;
   }
 
+  // 如果是停止操作，直接发送停止消息，不需要验证表单
+  if (wasRunning && !state.running) {
+    try {
+      await chrome.runtime.sendMessage({
+        type: "STOP_CAPTURE",
+      });
+      console.log("[Popup] 采集已停止，关键词输入框已解锁");
+    } catch (error) {
+      console.error("[Popup] 停止采集失败:", error);
+    }
+    return;
+  }
+
+  // 开始采集时才需要验证表单
   if (!formValidate()) {
+    state.running = false; // 验证失败时重置状态
+    await saveState();
     return;
   }
 
@@ -305,8 +326,11 @@ const toggleCapture = async () => {
     // 检查是否在抖音页面
     if (!tab.url?.includes("douyin.com")) {
       alert("请在抖音页面上使用此扩展！\n当前页面: " + tab.url);
+      state.running = false; // 重置状态
+      await saveState();
       return;
     }
+
     try {
       await chrome.tabs.sendMessage(tab.id, message);
     } catch (sendError) {
@@ -327,13 +351,35 @@ const toggleCapture = async () => {
         alert(
           `无法注入content script: ${injectError.message}\n请刷新抖音页面后重试`
         );
+        state.running = false; // 重置状态
+        await saveState();
       }
     }
   } catch (error) {
     console.error("[Popup] 发送消息失败:", error);
     alert(`操作失败: ${error.message}`);
+    state.running = false; // 重置状态
+    await saveState();
   }
 };
+
+// 监听来自background的状态更新
+if (isChromeExtension()) {
+  chrome.runtime.onMessage.addListener((message: Message) => {
+    if (message.type === "UPDATE_STATE" && message.data) {
+      // 确保状态正确同步，特别是running状态
+      Object.assign(state, message.data);
+
+      // 如果采集已停止，确保UI状态正确
+      if (!message.data.running) {
+        console.log("[Popup] 收到停止状态更新，关键词输入框已解锁");
+      }
+
+      // 保存更新后的状态
+      saveState();
+    }
+  });
+}
 
 // 重置设置
 const resetSettings = () => {
@@ -348,15 +394,6 @@ const resetSettings = () => {
   state.profileUrl = "";
   saveState();
 };
-
-// 监听来自background的状态更新
-if (isChromeExtension()) {
-  chrome.runtime.onMessage.addListener((message: Message) => {
-    if (message.type === "UPDATE_STATE" && message.data) {
-      Object.assign(state, message.data);
-    }
-  });
-}
 </script>
 
 <style scoped>
@@ -541,5 +578,15 @@ if (isChromeExtension()) {
   font-size: 12px;
   color: #5f6368;
   margin-top: 2px;
+}
+.form-hint {
+  display: block;
+  font-size: 12px;
+  color: #5f6368;
+  margin-top: 4px;
+  line-height: 1.4;
+  word-wrap: break-word;
+  word-break: break-all;
+  white-space: normal;
 }
 </style>
