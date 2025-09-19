@@ -49,10 +49,16 @@ chrome.runtime.onMessage.addListener(
     }
   }
 );
-
+let isStoppingCapture = false;
 // 停止捕获
 // 修改 stopCapture 函数
 function stopCapture() {
+  if (isStoppingCapture) {
+    console.log("[Background] stopCapture 已在执行中，跳过重复调用");
+    return;
+  }
+
+  isStoppingCapture = true;
   chrome.storage.local.get("appState").then((result) => {
     const state: AppState = result.appState || {};
     state.running = false;
@@ -439,7 +445,9 @@ async function processAwemeData(data: any) {
         console.log(
           `[Background] 已达到采集上限 ${state.maxDownloads}，停止处理`
         );
-        stopCapture();
+        if (state.running) {
+          stopCapture();
+        }
         return;
       }
 
@@ -494,7 +502,9 @@ async function handleAweme(aweme: any) {
 
     // 检查是否达到下载上限
     if (state.captured >= state.maxDownloads) {
-      stopCapture();
+      if (state.running) {
+        stopCapture();
+      }
       return;
     }
 

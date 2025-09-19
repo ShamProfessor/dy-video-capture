@@ -15,12 +15,12 @@
         >
           抖音
         </button>
-        <button
+        <!-- <button
           :class="['tab', { active: state.platform === 'kuaishou' }]"
           @click="state.platform = 'kuaishou'"
         >
           快手
-        </button>
+        </button> -->
       </div>
     </div>
 
