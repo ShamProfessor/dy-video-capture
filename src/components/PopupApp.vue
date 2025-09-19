@@ -284,12 +284,10 @@ const toggleCapture = async () => {
   };
 
   try {
-    console.log("[Popup] 发送消息:", message);
     const [tab] = await chrome.tabs.query({
       active: true,
       currentWindow: true,
     });
-    console.log("[Popup] 当前标签页:", tab);
 
     if (!tab.id) {
       throw new Error("无法获取当前标签页ID");
@@ -300,11 +298,8 @@ const toggleCapture = async () => {
       alert("请在抖音页面上使用此扩展！\n当前页面: " + tab.url);
       return;
     }
-
-    console.log("[Popup] 发送消息到标签页:", tab.id, message);
     try {
-      const response = await chrome.tabs.sendMessage(tab.id, message);
-      console.log("[Popup] 收到响应:", response);
+      await chrome.tabs.sendMessage(tab.id, message);
     } catch (sendError) {
       console.log("[Popup] 直接发送失败，尝试注入content script:", sendError);
 
@@ -315,15 +310,11 @@ const toggleCapture = async () => {
           files: ["content.js"],
         });
 
-        console.log("[Popup] Content script注入成功，重新发送消息");
-
         // 等待一下让content script初始化
         await new Promise((resolve) => setTimeout(resolve, 1000));
 
-        const response = await chrome.tabs.sendMessage(tab.id, message);
-        console.log("[Popup] 重新发送后收到响应:", response);
+        await chrome.tabs.sendMessage(tab.id, message);
       } catch (injectError) {
-        console.error("[Popup] 注入content script失败:", injectError);
         alert(
           `无法注入content script: ${injectError.message}\n请刷新抖音页面后重试`
         );
