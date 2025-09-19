@@ -155,7 +155,7 @@ async function injectXhrHook(tabId: number) {
               // 只对特定的aweme搜索接口进行处理
               if (
                 url.includes("aweme/v1/web/search/item") ||
-                url.includes("/aweme/v1/web/aweme/post")
+                url.includes("aweme/v1/web/aweme/post")
               ) {
                 // 获取响应类型
                 const contentType =
