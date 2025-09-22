@@ -6,6 +6,7 @@ class DouyinVideoCapture {
   private scrollTimer: number | null = null;
   private filterApplied: boolean = false;
   private messageHandler: ((event: MessageEvent) => void) | null = null;
+  private hasRefreshed: boolean = false; // 添加刷新标记
 
   constructor() {
     this.init();
@@ -69,6 +70,13 @@ class DouyinVideoCapture {
 
   private async checkAndRestoreState() {
     try {
+      // 检查是否刚刚刷新过
+      const hasRefreshed = localStorage.getItem("douyinCaptureRefreshed");
+      if (hasRefreshed) {
+        this.hasRefreshed = true;
+        localStorage.removeItem("douyinCaptureRefreshed");
+      }
+
       // 检查是否有运行中的状态需要恢复
       const response = await chrome.runtime.sendMessage({ type: "GET_STATE" });
       if (response && response.running) {
@@ -96,6 +104,16 @@ class DouyinVideoCapture {
   private async startCapture(appState: AppState) {
     this.state = appState;
 
+    // 检查是否需要刷新页面（只在未刷新过的情况下检查）
+    if (!this.hasRefreshed && this.shouldRefreshPage(appState)) {
+      console.log("[Content] 检测到相同的采集目标，刷新页面");
+      this.hasRefreshed = true;
+      // 在localStorage中设置标记，防止刷新后再次触发
+      localStorage.setItem("douyinCaptureRefreshed", "true");
+      window.location.reload();
+      return;
+    }
+
     // 通知background在页面上下文Hook XHR
     chrome.runtime.sendMessage({
       type: "START_CAPTURE",
@@ -112,7 +130,7 @@ class DouyinVideoCapture {
       if (appState.keyword && this.isOnSearchPage(appState.keyword)) {
         // 检查用户是否选择了任何可选参数
         if (this.hasFilterOptions(appState)) {
-          await new Promise((resolve) => setTimeout(resolve, 5000));
+          await new Promise((resolve) => setTimeout(resolve, 3000));
           await setDYFilterCondition(appState);
           // 等待筛选条件应用后稍作延迟
         } else {
@@ -131,7 +149,7 @@ class DouyinVideoCapture {
       if (appState.keyword && this.isOnProfilePage(appState.keyword)) {
         // 检查用户是否选择了任何可选参数
         if (this.hasFilterOptions(appState)) {
-          await new Promise((resolve) => setTimeout(resolve, 5000));
+          await new Promise((resolve) => setTimeout(resolve, 3000));
           await setDYFilterCondition(appState);
           // 等待筛选条件应用后稍作延迟
         } else {
@@ -143,9 +161,38 @@ class DouyinVideoCapture {
     }
   }
 
+  // 添加新的方法来检查是否需要刷新页面
+  private shouldRefreshPage(appState: AppState): boolean {
+    const currentUrl = window.location.href;
+
+    if (appState.searchType === "search" && appState.keyword) {
+      // 检查搜索关键字是否与当前搜索页面相同
+      if (this.isOnSearchPage(appState.keyword)) {
+        const currentKeyword = decodeURIComponent(
+          location.pathname.split("/").pop() || ""
+        );
+        // 只有在关键字完全匹配且页面已经加载完成时才刷新
+        return (
+          currentKeyword === appState.keyword &&
+          document.readyState === "complete"
+        );
+      }
+    }
+
+    if (appState.searchType === "profile" && appState.profileUrl) {
+      // 检查博主主页链接是否与当前页面相同
+      return (
+        currentUrl === appState.profileUrl && document.readyState === "complete"
+      );
+    }
+
+    return false;
+  }
+
   private stopCapture() {
     this.state = null;
     this.filterApplied = false;
+    this.hasRefreshed = false; // 重置刷新标记
 
     // 清除滚动定时器
     if (this.scrollTimer) {
@@ -188,7 +235,7 @@ class DouyinVideoCapture {
   private navigateToSearch(keyword: string) {
     const searchUrl = `https://www.douyin.com/search/${encodeURIComponent(
       keyword
-    )}?type=video`;
+    )}?type=general`;
     window.location.href = searchUrl;
   }
 

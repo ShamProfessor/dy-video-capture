@@ -121,7 +121,7 @@
         >
           <option value="0">不限</option>
           <option value="1">视频</option>
-          <option value="2">图片</option>
+          <option value="2">图文</option>
         </select>
       </div>
       <div class="form-group" v-if="state.searchType === 'profile'">

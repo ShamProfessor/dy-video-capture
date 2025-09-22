@@ -126,72 +126,67 @@ async function injectXhrHook(tabId: number) {
           const url = args[1];
           (this as any).__url =
             typeof url === "string" ? url : url ? url.toString() : "";
-          if (url.includes("aweme/v1/web/search/item")) {
-            try {
-              const urlObj = new URL(url);
-
-              // 从window对象获取用户设置的筛选条件
-              chrome.storage.local.get("appState").then((result) => {
-                const userSettings = result.appState;
-
-                if (userSettings) {
-                  // 修改或添加筛选参数
-                  if (userSettings.sort_type) {
-                    urlObj.searchParams.set(
-                      "sort_type",
-                      userSettings.sort_type
-                    );
-                  }
-
-                  if (userSettings.filter_duration) {
-                    urlObj.searchParams.set(
-                      "filter_duration",
-                      userSettings.filter_duration
-                    );
-                  }
-
-                  if (userSettings.publish_time) {
-                    urlObj.searchParams.set(
-                      "publish_time",
-                      userSettings.publish_time
-                    );
-                  }
-
-                  if (userSettings.search_range) {
-                    urlObj.searchParams.set(
-                      "search_range",
-                      userSettings.search_range
-                    );
-                  }
-
-                  // 更新URL
-                  args[1] = urlObj.toString();
-                  console.log("[页面Hook] 已修改搜索参数:", urlObj.toString());
-                }
-              });
-            } catch (e) {
-              console.error("[页面Hook] 修改URL参数失败:", e);
-            }
-          }
-          (this as any).__url = args[1];
           return originalOpen.apply(this, args);
         };
 
         // Hook send方法
         XMLHttpRequest.prototype.send = function (...args: any[]) {
           const xhr = this as any;
-
+          console.log("[页面Hook] 检查URL:", xhr.__url);
+          if (
+            xhr.__url &&
+            xhr.__url.includes("aweme/v1/web/general/search/stream")
+          ) {
+            console.log("[页面Hook] 匹配到 search/stream API:", xhr.__url);
+          }
           // 保存请求参数
-          if (xhr.__url && xhr.__url.includes("aweme/v1/web/search/item")) {
+          if (
+            xhr.__url &&
+            (xhr.__url.includes("aweme/v1/web/search/item") ||
+              xhr.__url.includes("aweme/v1/web/general/search/single"))
+          ) {
             // 尝试解析URL中的查询参数
             try {
-              const urlObj = new URL(xhr.__url);
+              console.log("[页面Hook] 原始URL:", xhr.__url);
+              let fullUrl = xhr.__url;
+              // 如果是相对URL，构造完整URL
+              if (!xhr.__url.startsWith("http")) {
+                fullUrl = new URL(xhr.__url, window.location.origin).href;
+              }
+
+              const urlObj = new URL(fullUrl);
               (xhr as any).__params = {};
+
+              console.log(
+                "[页面Hook] URL搜索参数:",
+                urlObj.searchParams.toString()
+              );
+
               for (const [key, value] of urlObj.searchParams) {
                 (xhr as any).__params[key] = value;
               }
+
+              console.log("[页面Hook] 解析后的参数:", (xhr as any).__params);
             } catch (e) {
               console.error("[页面Hook] 解析URL参数失败:", e);
+              console.error("[页面Hook] 问题URL:", xhr.__url);
+              // 备用方案：手动解析查询字符串
+              try {
+                const queryString = xhr.__url.split("?")[1];
+                if (queryString) {
+                  (xhr as any).__params = {};
+                  const pairs = queryString.split("&");
+                  for (const pair of pairs) {
+                    const [key, value] = pair.split("=");
+                    if (key) {
+                      (xhr as any).__params[decodeURIComponent(key)] =
+                        decodeURIComponent(value || "");
+                    }
+                  }
+                }
+              } catch (fallbackError) {
+                console.error("[页面Hook] 备用解析也失败:", fallbackError);
+              }
             }
           }
 
@@ -203,8 +198,10 @@ async function injectXhrHook(tabId: number) {
               // 只对特定的aweme搜索接口进行处理
               if (
                 url.includes("aweme/v1/web/search/item") ||
-                url.includes("aweme/v1/web/aweme/post")
+                url.includes("aweme/v1/web/aweme/post") ||
+                url.includes("aweme/v1/web/general/search/single")
               ) {
+                console.log("[页面Hook] 捕获的URL:", url);
                 // 获取响应类型
                 const contentType =
                   (xhr.getResponseHeader &&
@@ -334,6 +331,7 @@ chrome.runtime.onMessage.addListener(
             // 检查请求参数是否符合用户设置的筛选条件
             if (isRequestParamsMatchUserSettings(data.params, state)) {
               // 解析响应数据
+              console.log("[Background] 处理响应数据，URL:", data.url);
               const responseText = data.responseText;
               if (typeof responseText === "string" && responseText[0] === "{") {
                 const jsonData = JSON.parse(responseText);
@@ -501,8 +499,14 @@ async function processAwemeData(data: any) {
 
       // 标记为已处理
       seenVideoIds.add(videoId);
-
-      await handleAweme(aweme);
+      if (aweme.aweme_type === 0) {
+        await handleAweme(aweme);
+      }
+      if (aweme.aweme_type === 68) {
+        for (const image of aweme.images) {
+          await handleAwemeImg(image, aweme);
+        }
+      }
 
       // 处理完一个视频后稍作延迟
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -515,10 +519,32 @@ async function processAwemeData(data: any) {
 // 处理单个视频
 async function handleAweme(aweme: any) {
   try {
+    console.log("[Background] 处理单个视频，aweme:", aweme);
     if (!aweme) {
       return;
     }
-
+    const appState = await chrome.storage.local.get("appState");
+    const currentState: AppState = appState.appState || {};
+    if (
+      currentState.contentVersion === "0" &&
+      aweme.video?.width > aweme.video?.height
+    ) {
+      console.log(
+        "[Background] 处理单个视频，内容版本为竖屏，宽度大于高度，跳过:",
+        aweme
+      );
+      return;
+    }
+    if (
+      currentState.contentVersion === "1" &&
+      aweme.video?.width < aweme.video?.height
+    ) {
+      console.log(
+        "[Background] 处理单个视频，内容版本为横屏，宽度小于高度，跳过:",
+        aweme
+      );
+      return;
+    }
     const id = String(aweme.aweme_id || aweme.id || "");
     const desc = (
       aweme?.desc ||
@@ -571,7 +597,81 @@ async function handleAweme(aweme: any) {
     console.error("[Background] 处理单个视频失败:", error);
   }
 }
+// 处理单个视频
+async function handleAwemeImg(aweme: any, awemeInfo: any) {
+  try {
+    console.log("[Background] 处理图片，aweme:", aweme);
+    if (!aweme) {
+      return;
+    }
+    const appState = await chrome.storage.local.get("appState");
+    const currentState: AppState = appState.appState || {};
+    if (currentState.contentVersion === "0" && aweme?.width > aweme?.height) {
+      console.log(
+        "[Background] 处理单个视频，内容版本为竖屏，宽度大于高度，跳过:",
+        aweme
+      );
+      return;
+    }
+    if (currentState.contentVersion === "1" && aweme?.width < aweme?.height) {
+      console.log(
+        "[Background] 处理单个图片，内容版本为横屏，宽度小于高度，跳过:",
+        aweme
+      );
+      return;
+    }
+    const id = String(aweme.uri || "");
+    const desc = (
+      awemeInfo?.desc ||
+      awemeInfo?.share_info?.share_title ||
+      "douyin"
+    ).slice(0, 50);
 
+    const urls = pickBestImageUrls(aweme);
+    console.log("[Background] 处理单个图片，选择的URL:", urls);
+    if (!urls.length) {
+      return;
+    }
+
+    // 选择首个最优URL
+    const url = urls[0];
+    if (!url) return;
+
+    // 创建下载任务
+    const downloadTask: DownloadTask = {
+      id,
+      url,
+      filename: sanitizeFilename(`${desc}_${id || Date.now()}.webp`),
+      title: desc,
+    };
+
+    // 更新状态计数
+    const result = await chrome.storage.local.get("appState");
+    const state: AppState = result.appState || {};
+
+    // 检查是否达到下载上限
+    if (state.captured >= state.maxDownloads) {
+      if (state.running) {
+        stopCapture();
+      }
+      return;
+    }
+
+    state.captured = (state.captured || 0) + 1;
+    await chrome.storage.local.set({ appState: state });
+
+    // 通知popup更新状态
+    chrome.runtime.sendMessage({
+      type: "UPDATE_STATE",
+      data: state,
+    });
+
+    // 执行下载
+    await handleDownload(downloadTask);
+  } catch (error) {
+    console.error("[Background] 处理单个图片失败:", error);
+  }
+}
 // 选择最佳视频URL
 function pickBestVideoUrls(videoObj: any): string[] {
   if (!videoObj) return [];
@@ -589,7 +689,31 @@ function pickBestVideoUrls(videoObj: any): string[] {
   );
   return uniq;
 }
+// 选择最佳图片URL
+function pickBestImageUrls(videoObj: any): string[] {
+  if (!videoObj) return [];
 
+  // 优先无水印play_addr，其次download_addr，兜底动态字段
+  const candidates: string[] = [];
+  pushUrlList(candidates, videoObj.url_list);
+  pushUrlList(candidates, videoObj.download_url_list);
+
+  // 去重与过滤（仅常见直链/jpg/jpeg/png/webp）
+  const uniq = Array.from(new Set(candidates)).filter(
+    (u) => /^https?:\/\//.test(u) && /(jpg|jpeg|png|webp)/.test(u)
+  );
+  // 包含p9的放在前面
+  uniq.sort((a, b) => {
+    if (a.includes("p9") && !b.includes("p9")) {
+      return -1;
+    }
+    if (!a.includes("p9") && b.includes("p9")) {
+      return 1;
+    }
+    return 0;
+  });
+  return uniq;
+}
 // 添加URL到列表
 function pushUrlList(arr: string[], list: any) {
   if (Array.isArray(list)) {
@@ -618,6 +742,7 @@ let pageDownloadIds = new Set<string>();
 async function handleDownload(task: DownloadTask) {
   try {
     // 首先尝试在页面上下文中直接下载
+    console.log("[Background] 处理下载，task:", task);
     if (activeTabId) {
       try {
         // 标记为页面下载
@@ -649,17 +774,15 @@ async function downloadInPageContext(tabId: number, task: DownloadTask) {
     func: async (downloadUrl: string, filename: string) => {
       // 这个函数将在页面上下文中执行，模拟油猴脚本的行为
       try {
-        // 使用fetch获取数据
+        //使用fetch获取数据;
         const response = await fetch(downloadUrl, {
           method: "GET",
           headers: {
             Referer: "https://www.douyin.com/",
-            // 继承页面的其他headers
           },
-          // 重要：不重定向，保持在当前页面上下文
           redirect: "follow",
         });
-
+        console.log("[页面下载] fetch响应状态:", response);
         if (!response.ok) {
           throw new Error(`HTTP error! status: ${response.status}`);
         }
@@ -789,6 +912,11 @@ function isRequestParamsMatchUserSettings(
   requestParams: any,
   userSettings: AppState
 ): boolean {
+  console.log(
+    "[Background] 检查请求参数是否符合用户设置:",
+    requestParams,
+    userSettings
+  );
   // 如果没有用户设置，默认认为匹配
   if (!userSettings) {
     return true;
