@@ -2,6 +2,71 @@ import type { Message, AppState, DownloadTask } from "./types";
 
 // 存储活跃的标签页ID
 let activeTabId: number | null = null;
+const DOWNLOADED_FILES_KEY = "douyin_downloaded_files";
+
+// 清理下载记录
+async function clearDownloadHistory(): Promise<void> {
+  try {
+    await chrome.storage.local.remove(DOWNLOADED_FILES_KEY);
+    console.log("[下载记录] 已清理所有下载记录");
+  } catch (error) {
+    console.error("清理下载记录失败:", error);
+  }
+}
+// 获取已下载文件列表
+async function getDownloadedFiles(): Promise<Set<string>> {
+  try {
+    const result = await chrome.storage.local.get(DOWNLOADED_FILES_KEY);
+    const stored = result[DOWNLOADED_FILES_KEY];
+    return stored ? new Set(stored) : new Set();
+  } catch (error) {
+    console.error("读取下载记录失败:", error);
+    return new Set();
+  }
+}
+
+// 保存已下载文件列表
+async function saveDownloadedFiles(
+  downloadedFiles: Set<string>
+): Promise<void> {
+  try {
+    await chrome.storage.local.set({
+      [DOWNLOADED_FILES_KEY]: [...downloadedFiles],
+    });
+  } catch (error) {
+    console.error("保存下载记录失败:", error);
+  }
+}
+
+// 标记文件为已下载
+async function markFileAsDownloaded(fileId: string): Promise<void> {
+  const downloadedFiles = await getDownloadedFiles();
+  downloadedFiles.add(fileId);
+  await saveDownloadedFiles(downloadedFiles);
+  console.log(`[下载记录] 标记文件已下载: ${fileId}`);
+}
+
+// 检查文件是否已下载
+async function isFileDownloaded(fileId: string): Promise<boolean> {
+  const downloadedFiles = await getDownloadedFiles();
+  console.log(
+    `[下载记录] 检查文件是否已下载: ${fileId}，结果: ${downloadedFiles.has(
+      fileId
+    )}`
+  );
+  return downloadedFiles.has(fileId);
+}
+
+// 生成文件唯一标识（基于URL和文件名）
+function generateFileId(url: string): string {
+  // 使用URL的最后部分和文件名生成唯一标识
+  const match = url.match(/^([^?]*)/);
+  const urlPart = match ? match[1] : url;
+  const parts = urlPart.split("/");
+  // 过滤掉空字符串，取最后一个
+  const nonEmptyParts = parts.filter((part) => part.length > 0);
+  return nonEmptyParts[nonEmptyParts.length - 1];
+}
 
 // 监听来自popup和content script的消息
 chrome.runtime.onMessage.addListener(
@@ -424,10 +489,7 @@ async function processAwemeData(data: any) {
     if (!state.running) {
       return;
     }
-    if (!data.data.length && state.running) {
-      stopCapture();
-      return;
-    }
+
     const videos: any[] = [];
 
     // 1) 搜索：/aweme/v1/web/general/search/single/ (结构：data: [ { aweme_info } ])
@@ -457,7 +519,10 @@ async function processAwemeData(data: any) {
     if (data?.aweme_id || data?.id) {
       videos.push(data);
     }
-
+    if (!videos.length && state.running) {
+      stopCapture();
+      return;
+    }
     // 处理每个视频（添加去重）
     for (const aweme of videos) {
       const videoId = String(aweme.aweme_id || aweme.id || "");
@@ -549,7 +614,12 @@ async function handleAweme(aweme: any) {
     // 选择首个最优URL
     const url = urls[0];
     if (!url) return;
-
+    // 检查文件是否已存在，如果存在则跳过整个捕获过程
+    const fileId = generateFileId(url);
+    if (await isFileDownloaded(fileId)) {
+      console.log(`[捕获跳过] 文件已存在，跳过捕获: ${desc}_${id}.mp4`);
+      return;
+    }
     // 创建下载任务
     const downloadTask: DownloadTask = {
       id,
@@ -624,7 +694,12 @@ async function handleAwemeImg(aweme: any, awemeInfo: any) {
     // 选择首个最优URL
     const url = urls[0];
     if (!url) return;
-
+    // 检查文件是否已存在，如果存在则跳过整个捕获过程
+    const fileId = generateFileId(url);
+    if (await isFileDownloaded(fileId)) {
+      console.log(`[捕获跳过] 文件已存在，跳过捕获: ${desc}_${id}.webp`);
+      return;
+    }
     // 创建下载任务
     const downloadTask: DownloadTask = {
       id,
@@ -729,13 +804,26 @@ let pageDownloadIds = new Set<string>();
 
 async function handleDownload(task: DownloadTask) {
   try {
-    // 首先尝试在页面上下文中直接下载
+    // 生成文件唯一标识
+    const fileId = generateFileId(task.url);
+
+    // 检查是否已下载（现在是异步的）
+    if (await isFileDownloaded(fileId)) {
+      console.log(`[下载跳过] 文件已存在，跳过下载: ${task.filename}`);
+      return;
+    }
+
     console.log("[Background] 处理下载，task:", task);
+
+    // 首先尝试在页面上下文中直接下载
     if (activeTabId) {
       try {
         // 标记为页面下载
         pageDownloadIds.add(task.id);
         await downloadInPageContext(activeTabId, task);
+
+        // 下载成功后标记为已下载
+        await markFileAsDownloaded(fileId);
         return;
       } catch (pageError) {
         // 移除页面下载标记
@@ -749,6 +837,9 @@ async function handleDownload(task: DownloadTask) {
 
     // 回退到background下载
     await downloadInBackground(task);
+
+    // 下载成功后标记为已下载
+    await markFileAsDownloaded(fileId);
   } catch (error) {
     console.error("下载失败:", error);
   }
@@ -756,13 +847,19 @@ async function handleDownload(task: DownloadTask) {
 
 // 在页面上下文中下载（使用fetch + Blob）
 async function downloadInPageContext(tabId: number, task: DownloadTask) {
+  // 先在background中检查
+  const fileId = generateFileId(task.url);
+  if (await isFileDownloaded(fileId)) {
+    console.log(`[页面下载] 文件已存在，跳过下载: ${task.filename}`);
+    return;
+  }
+
   // 使用scripting API在页面上下文中执行下载代码
   await chrome.scripting.executeScript({
     target: { tabId: tabId },
     func: async (downloadUrl: string, filename: string) => {
-      // 这个函数将在页面上下文中执行，模拟油猴脚本的行为
       try {
-        //使用fetch获取数据;
+        // 使用fetch获取数据
         const response = await fetch(downloadUrl, {
           method: "GET",
           headers: {
@@ -770,6 +867,7 @@ async function downloadInPageContext(tabId: number, task: DownloadTask) {
           },
           redirect: "follow",
         });
+
         console.log("[页面下载] fetch响应状态:", response);
         if (!response.ok) {
           throw new Error(`HTTP error! status: ${response.status}`);
@@ -800,7 +898,8 @@ async function downloadInPageContext(tabId: number, task: DownloadTask) {
     args: [task.url, task.filename],
     world: "MAIN", // 在MAIN世界中执行
   });
-
+  // 下载成功后在background中标记
+  await markFileAsDownloaded(fileId);
   // 更新下载计数
   const result = await chrome.storage.local.get("appState");
   const state: AppState = result.appState || {};
@@ -810,6 +909,11 @@ async function downloadInPageContext(tabId: number, task: DownloadTask) {
   // 检查是否达到上限
   if (state.downloaded >= state.maxDownloads) {
     console.log(`[Background] 已达到下载上限 ${state.maxDownloads}，停止采集`);
+    // 通知popup更新状态
+    chrome.runtime.sendMessage({
+      type: "UPDATE_STATE",
+      data: state,
+    });
     stopCapture();
     return;
   }
