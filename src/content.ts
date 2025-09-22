@@ -163,30 +163,31 @@ class DouyinVideoCapture {
 
   // 添加新的方法来检查是否需要刷新页面
   private shouldRefreshPage(appState: AppState): boolean {
-    const currentUrl = window.location.href;
+    return true;
+    // const currentUrl = window.location.href;
 
-    if (appState.searchType === "search" && appState.keyword) {
-      // 检查搜索关键字是否与当前搜索页面相同
-      if (this.isOnSearchPage(appState.keyword)) {
-        const currentKeyword = decodeURIComponent(
-          location.pathname.split("/").pop() || ""
-        );
-        // 只有在关键字完全匹配且页面已经加载完成时才刷新
-        return (
-          currentKeyword === appState.keyword &&
-          document.readyState === "complete"
-        );
-      }
-    }
+    // if (appState.searchType === "search" && appState.keyword) {
+    //   // 检查搜索关键字是否与当前搜索页面相同
+    //   if (this.isOnSearchPage(appState.keyword)) {
+    //     const currentKeyword = decodeURIComponent(
+    //       location.pathname.split("/").pop() || ""
+    //     );
+    //     // 只有在关键字完全匹配且页面已经加载完成时才刷新
+    //     return (
+    //       currentKeyword === appState.keyword &&
+    //       document.readyState === "complete"
+    //     );
+    //   }
+    // }
 
-    if (appState.searchType === "profile" && appState.profileUrl) {
-      // 检查博主主页链接是否与当前页面相同
-      return (
-        currentUrl === appState.profileUrl && document.readyState === "complete"
-      );
-    }
+    // if (appState.searchType === "profile" && appState.profileUrl) {
+    //   // 检查博主主页链接是否与当前页面相同
+    //   return (
+    //     currentUrl === appState.profileUrl && document.readyState === "complete"
+    //   );
+    // }
 
-    return false;
+    // return false;
   }
 
   private stopCapture() {

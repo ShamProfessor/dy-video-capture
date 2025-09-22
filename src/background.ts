@@ -132,13 +132,6 @@ async function injectXhrHook(tabId: number) {
         // Hook send方法
         XMLHttpRequest.prototype.send = function (...args: any[]) {
           const xhr = this as any;
-          console.log("[页面Hook] 检查URL:", xhr.__url);
-          if (
-            xhr.__url &&
-            xhr.__url.includes("aweme/v1/web/general/search/stream")
-          ) {
-            console.log("[页面Hook] 匹配到 search/stream API:", xhr.__url);
-          }
           // 保存请求参数
           if (
             xhr.__url &&
@@ -147,7 +140,6 @@ async function injectXhrHook(tabId: number) {
           ) {
             // 尝试解析URL中的查询参数
             try {
-              console.log("[页面Hook] 原始URL:", xhr.__url);
               let fullUrl = xhr.__url;
               // 如果是相对URL，构造完整URL
               if (!xhr.__url.startsWith("http")) {
@@ -157,16 +149,9 @@ async function injectXhrHook(tabId: number) {
               const urlObj = new URL(fullUrl);
               (xhr as any).__params = {};
 
-              console.log(
-                "[页面Hook] URL搜索参数:",
-                urlObj.searchParams.toString()
-              );
-
               for (const [key, value] of urlObj.searchParams) {
                 (xhr as any).__params[key] = value;
               }
-
-              console.log("[页面Hook] 解析后的参数:", (xhr as any).__params);
             } catch (e) {
               console.error("[页面Hook] 解析URL参数失败:", e);
               console.error("[页面Hook] 问题URL:", xhr.__url);
@@ -201,7 +186,6 @@ async function injectXhrHook(tabId: number) {
                 url.includes("aweme/v1/web/aweme/post") ||
                 url.includes("aweme/v1/web/general/search/single")
               ) {
-                console.log("[页面Hook] 捕获的URL:", url);
                 // 获取响应类型
                 const contentType =
                   (xhr.getResponseHeader &&
@@ -432,6 +416,7 @@ async function checkAndTriggerScroll() {
 // 修改 processAwemeData 函数，添加去重逻辑
 async function processAwemeData(data: any) {
   console.log("[Background] 处理aweme数据:", data);
+
   try {
     // 检查是否还在运行状态
     const result = await chrome.storage.local.get("appState");
@@ -439,7 +424,10 @@ async function processAwemeData(data: any) {
     if (!state.running) {
       return;
     }
-
+    if (!data.data.length && state.running) {
+      stopCapture();
+      return;
+    }
     const videos: any[] = [];
 
     // 1) 搜索：/aweme/v1/web/general/search/single/ (结构：data: [ { aweme_info } ])
@@ -704,10 +692,10 @@ function pickBestImageUrls(videoObj: any): string[] {
   );
   // 包含p9的放在前面
   uniq.sort((a, b) => {
-    if (a.includes("p9") && !b.includes("p9")) {
+    if (a.includes("https://p9") && !b.includes("https://p9")) {
       return -1;
     }
-    if (!a.includes("p9") && b.includes("p9")) {
+    if (!a.includes("https://p9") && b.includes("https://p9")) {
       return 1;
     }
     return 0;
@@ -921,7 +909,16 @@ function isRequestParamsMatchUserSettings(
   if (!userSettings) {
     return true;
   }
-
+  const { filter_selected } = requestParams;
+  const filter = JSON.parse(filter_selected || "{}");
+  const { sort_type, publish_time, content_type, filter_duration } = filter;
+  requestParams = {
+    ...requestParams,
+    sort_type,
+    publish_time,
+    content_type,
+    filter_duration,
+  };
   // 如果用户没有设置任何筛选条件，则默认匹配所有请求
   if (!hasFilterOptions(userSettings)) {
     return true;
@@ -962,18 +959,14 @@ function isRequestParamsMatchUserSettings(
   // 检查媒体类型（主要处理视频类型）
   // contentFormat: "1" 表示视频，"2" 表示图文
   // search_channel: "aweme_video" 表示视频，"aweme_image" 表示图文
-  if (userSettings.contentFormat) {
-    const expectedChannel =
-      userSettings.contentFormat === "1"
-        ? "aweme_video"
-        : userSettings.contentFormat === "2"
-        ? "aweme_image"
-        : "";
-
-    if (expectedChannel && requestParams.search_channel !== expectedChannel) {
-      return false;
-    }
+  // 检查搜索范围
+  if (
+    userSettings.contentFormat &&
+    requestParams.content_type !== userSettings.contentFormat
+  ) {
+    return false;
   }
+
   return true;
 }
 

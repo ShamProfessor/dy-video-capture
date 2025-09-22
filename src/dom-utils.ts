@@ -17,7 +17,7 @@ const genFilterText = (data: any) => {
   const arr = [];
 
   // 处理排序类型
-  if (data.sort_type) {
+  if (data.sort_type && data.sort_type != 0) {
     const sortItem = sort_type_map.find(
       (item) => item.value === data.sort_type
     );
@@ -27,7 +27,7 @@ const genFilterText = (data: any) => {
   }
 
   // 处理发布时间
-  if (data.publish_time) {
+  if (data.publish_time && data.publish_time != 0) {
     const publishItem = publish_time_map.find(
       (item) => item.value === data.publish_time
     );
@@ -37,7 +37,7 @@ const genFilterText = (data: any) => {
   }
 
   // 处理时长筛选
-  if (data.filter_duration) {
+  if (data.filter_duration && data.filter_duration != 0) {
     const durationItem = filter_duration_map.find(
       (item) => item.value === data.filter_duration
     );
@@ -47,7 +47,7 @@ const genFilterText = (data: any) => {
   }
 
   // 处理搜索范围
-  if (data.search_range) {
+  if (data.search_range && data.search_range != 0) {
     const rangeItem = search_range_map.find(
       (item) => item.value === data.search_range
     );
@@ -57,7 +57,7 @@ const genFilterText = (data: any) => {
   }
 
   // 处理媒体类型（这里主要处理视频类型）
-  if (data.contentFormat) {
+  if (data.contentFormat && data.contentFormat != 0) {
     const mediaItem = MEDIA_TYPE.find(
       (item) => item.value === data.contentFormat
     );
@@ -106,7 +106,7 @@ const setDYFilterCondition = async (data: any) => {
       item.click();
       console.log(`[DOM Utils] 已点击筛选项: ${targetText}`);
       // 点击后稍微等待一下
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await new Promise((resolve) => setTimeout(resolve, 3000));
     } else {
       console.log(`[DOM Utils] 未找到筛选项: ${targetText}`);
     }
