@@ -166,6 +166,8 @@ function stopCapture() {
     }
 
     console.log("[Background] 采集已完全停止，所有状态已重置");
+    // 重置停止标志，允许下次正常调用
+    isStoppingCapture = false;
   });
 }
 

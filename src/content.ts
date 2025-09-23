@@ -248,7 +248,7 @@ class DouyinVideoCapture {
     }
 
     try {
-      const scrollAmount = Math.max(400, Math.round(window.innerHeight * 0.8));
+      const scrollAmount = Math.max(400, Math.round(window.innerHeight * 1.2));
       window.scrollBy(0, scrollAmount);
       console.log("[Content] 执行单次滚动");
     } catch (error) {
