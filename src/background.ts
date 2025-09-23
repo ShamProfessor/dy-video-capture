@@ -1015,13 +1015,20 @@ function isRequestParamsMatchUserSettings(
   }
   const { filter_selected } = requestParams;
   const filter = JSON.parse(filter_selected || "{}");
-  const { sort_type, publish_time, content_type, filter_duration } = filter;
+  const {
+    sort_type,
+    publish_time,
+    content_type,
+    filter_duration,
+    search_range,
+  } = filter;
   requestParams = {
     ...requestParams,
     sort_type,
     publish_time,
     content_type,
     filter_duration,
+    search_range,
   };
   // 如果用户没有设置任何筛选条件，则默认匹配所有请求
   if (!hasFilterOptions(userSettings)) {

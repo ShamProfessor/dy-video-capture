@@ -101,16 +101,18 @@
           </option>
         </select>
       </div>
-
-      <!-- <div class="form-group" v-if="state.searchType === 'search'">
+      <div class="form-group" v-if="state.searchType === 'search'">
         <label class="form-label">搜索范围</label>
         <select v-model="state.search_range" class="form-select">
-          <option value="">下拉选择</option>
-          <option value="all">全部</option>
-          <option value="verified">认证用户</option>
-          <option value="popular">热门</option>
+          <option
+            v-for="item in search_range"
+            :key="item.value"
+            :value="item.value"
+          >
+            {{ item.title }}
+          </option>
         </select>
-      </div> -->
+      </div>
 
       <div class="form-group" v-if="state.searchType === 'search'">
         <label class="form-label">内容形式</label>
