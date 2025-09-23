@@ -1,28 +1,28 @@
 <template>
   <div class="popup-container">
     <!-- 头部 -->
-    <div class="header">
-      <div class="logo">
+    <!-- <div class="header"> -->
+    <!-- <div class="logo">
         <div class="logo-icon">📱</div>
         <span class="logo-text">挖掘小助手</span>
-      </div>
+      </div> -->
 
-      <!-- 平台切换 -->
-      <div class="platform-tabs">
-        <button
+    <!-- 平台切换 -->
+    <!-- <div class="platform-tabs"> -->
+    <!-- <button
           :class="['tab', { active: state.platform === 'douyin' }]"
           @click="state.platform = 'douyin'"
         >
           抖音
-        </button>
-        <!-- <button
+        </button> -->
+    <!-- <button
           :class="['tab', { active: state.platform === 'kuaishou' }]"
           @click="state.platform = 'kuaishou'"
         >
           快手
         </button> -->
-      </div>
-    </div>
+    <!-- </div>
+    </div> -->
 
     <!-- 搜索类型 -->
     <div class="search-type">
@@ -164,7 +164,7 @@
 
     <!-- 操作按钮 -->
     <div class="actions">
-      <button class="btn btn-secondary" @click="resetSettings">取消</button>
+      <button class="btn btn-secondary" @click="handleCancel">取消</button>
       <button
         class="btn btn-primary"
         @click="toggleCapture"
@@ -192,7 +192,7 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, onMounted } from "vue";
+import { reactive, onMounted, watch } from "vue";
 import type { AppState, Message } from "../types";
 // import { sort_type, filter_duration, publish_time } from "../types";
 import "../utils/chrome-mock";
@@ -318,7 +318,15 @@ const state = reactive<AppState>({
   seenIds: {},
   profileUrl: "",
 });
-
+watch(
+  () => state.searchType,
+  async () => {
+    resetSettings();
+    if (state.running) {
+      await toggleCapture();
+    }
+  }
+);
 // 检查Chrome API是否可用
 const isChromeExtension = () => {
   return (
@@ -509,6 +517,12 @@ const resetSettings = () => {
   state.profileUrl = "";
   saveState();
 };
+const handleCancel = async () => {
+  if (state.running) {
+    await toggleCapture();
+  }
+  resetSettings();
+};
 </script>
 
 <style scoped>
@@ -516,6 +530,8 @@ const resetSettings = () => {
   padding: 16px;
   background: #f8f9fa;
   min-height: 500px;
+  width: 383px;
+  overflow-y: auto;
 }
 
 .header {

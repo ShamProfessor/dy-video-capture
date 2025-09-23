@@ -17,8 +17,6 @@ export default defineConfig({
         entryFileNames: (chunkInfo) => {
           return chunkInfo.name === "popup" ? "popup.js" : "[name].js";
         },
-        chunkFileNames: "[name].js",
-        assetFileNames: "[name].[ext]",
       },
     },
     outDir: "dist",
