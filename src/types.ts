@@ -79,7 +79,7 @@ export const search_range = [
     value: "1",
   },
   {
-    title: "最近看过",
+    title: "还未看过",
     value: "2",
   },
 ];
